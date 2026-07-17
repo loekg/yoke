@@ -1,5 +1,13 @@
 # Yoke roadmap
 
+## Deferred: code signing (decided 2026-07-17: not for now)
+
+- macOS: Apple Developer Program ($99/yr), sign + notarize in the
+  GitHub Actions macos job via repo secrets
+- Windows: Azure Trusted Signing (~$10/mo) or SignPath (free for
+  OSS, we qualify); OV token certs are the fallback
+- Linux: GPG-signed checksums file on releases (free, no cert)
+
 ## Milestone 4: distribution (next)
 
 - Windows build (cross-compile from macOS, likely works: no cgo)
