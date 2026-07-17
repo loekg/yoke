@@ -100,8 +100,11 @@
   }
 </script>
 
-<div class="min-h-full flex items-center justify-center bg-base-200 p-6">
-  <div class="w-full max-w-md">
+<!-- explicit scroll container: webkitgtk does not deliver wheel
+     events to body-level scrolling, only to overflow elements -->
+<div class="h-full overflow-y-auto bg-base-200">
+  <div class="min-h-full flex items-center justify-center p-6">
+    <div class="w-full max-w-md">
     <div class="text-center mb-6">
       <h1 class="text-4xl font-bold tracking-tight">Yoke</h1>
       <p class="text-base-content/60 mt-1">carry your buckets with ease</p>
@@ -206,5 +209,6 @@
         </div>
       </div>
     {/if}
+    </div>
   </div>
 </div>
