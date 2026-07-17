@@ -31,6 +31,9 @@ func main() {
 		},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop: true,
+			// without this the webview navigates to files dropped
+			// outside a drop target, showing the file instead
+			DisableWebViewDrop: true,
 		},
 		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 1},
 		OnStartup:        app.startup,
