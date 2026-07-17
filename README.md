@@ -8,6 +8,13 @@ in config files.
 Built with [Wails](https://wails.io) (Go + Svelte), runs on macOS,
 Windows and Linux.
 
+## AI disclaimer
+
+Yoke is developed by [devnomads](https://devnomads.nl) with
+substantial AI assistance: most of the code in this repository was
+written by Claude (Anthropic) working under human direction, and is
+reviewed and tested before release.
+
 ## Development
 
 Requirements: Go 1.25+, Node 20+, and the Wails CLI
