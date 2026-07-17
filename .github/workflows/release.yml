@@ -57,11 +57,11 @@ jobs:
           node-version: '22'
       - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
       - run: $(go env GOPATH)/bin/wails build -platform darwin/universal
-      - run: ditto -c -k --keepParent build/bin/yoke.app yoke-macos-universal.zip
+      - run: hdiutil create -volname "Yoke" -srcfolder build/bin/yoke.app -ov -format UDZO yoke-macos-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: yoke-macos-universal.zip
+          path: yoke-macos-universal.dmg
 
   release:
     needs: [build-linux, build-windows, build-macos]
@@ -76,7 +76,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             yoke-linux-amd64 \
             yoke-windows-amd64.exe \
-            yoke-macos-universal.zip \
+            yoke-macos-universal.dmg \
             --repo "$GITHUB_REPOSITORY" \
             --title "yoke $GITHUB_REF_NAME" \
             --generate-notes
