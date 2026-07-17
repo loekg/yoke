@@ -22,18 +22,15 @@ build:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev zip
+    - apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev
     - curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
     - apt-get install -y -qq nodejs
     - go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
   script:
     - $GOPATH/bin/wails build -platform linux/amd64 -tags webkit2_41 -o yoke-linux-amd64
-    - $GOPATH/bin/wails build -platform windows/amd64 -s -o yoke.exe
-    - cd build/bin
-    - tar czf yoke-linux-amd64.tar.gz yoke-linux-amd64
-    - zip -q -j yoke-windows-amd64.zip yoke.exe
+    - $GOPATH/bin/wails build -platform windows/amd64 -s -o yoke-windows-amd64.exe
   artifacts:
     paths:
-      - build/bin/yoke-linux-amd64.tar.gz
-      - build/bin/yoke-windows-amd64.zip
+      - build/bin/yoke-linux-amd64
+      - build/bin/yoke-windows-amd64.exe
     expire_in: 30 days
