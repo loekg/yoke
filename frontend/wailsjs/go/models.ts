@@ -84,3 +84,34 @@ export namespace s3 {
 
 }
 
+export namespace transfers {
+	
+	export class View {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    key: string;
+	    size: number;
+	    done: number;
+	    status: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new View(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.key = source["key"];
+	        this.size = source["size"];
+	        this.done = source["done"];
+	        this.status = source["status"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+

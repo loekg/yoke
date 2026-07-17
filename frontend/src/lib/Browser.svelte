@@ -1,6 +1,9 @@
 <script lang="ts">
-  import {List, Disconnect} from '../../wailsjs/go/main/App'
+  import {List, Disconnect, UploadFiles, UploadPaths, DownloadObjects, DownloadPrefix} from '../../wailsjs/go/main/App'
+  import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
   import type {profiles, s3} from '../../wailsjs/go/models'
+  import TransfersPanel from './TransfersPanel.svelte'
+  import {fmtSize, fmtDate} from './format'
 
   let {
     profile,
@@ -40,6 +43,18 @@
     }
   }
 
+  async function refresh() {
+    // reload the current folder without blanking the list first
+    try {
+      const page = await List(prefix, '')
+      entries = page.entries ?? []
+      nextToken = page.nextToken
+      hasMore = page.hasMore
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
   async function loadMore() {
     loading = true
     error = ''
@@ -57,28 +72,34 @@
 
   open('')
 
+  $effect(() => {
+    OnFileDrop((_x, _y, paths) => {
+      if (paths?.length) upload(() => UploadPaths(prefix, paths))
+    }, true)
+    return () => OnFileDropOff()
+  })
+
+  async function upload(action: () => Promise<void>) {
+    error = ''
+    try {
+      await action()
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
+  async function download(action: () => Promise<void>) {
+    error = ''
+    try {
+      await action()
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
   function disconnect() {
     Disconnect()
     ondisconnect()
-  }
-
-  function fmtSize(n: number): string {
-    if (n === 0) return '0 B'
-    const units = ['B', 'KB', 'MB', 'GB', 'TB']
-    const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), units.length - 1)
-    const v = n / 1024 ** i
-    return `${i === 0 ? v : v.toFixed(1)} ${units[i]}`
-  }
-
-  function fmtDate(iso: string): string {
-    if (!iso) return ''
-    return new Date(iso).toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
   }
 </script>
 
@@ -91,7 +112,7 @@
     <button class="btn btn-ghost btn-sm" onclick={disconnect}>Disconnect</button>
   </header>
 
-  <nav class="px-4 py-2 border-b border-base-300 flex items-center">
+  <nav class="px-4 py-2 border-b border-base-300 flex items-center gap-2">
     <div class="breadcrumbs text-sm flex-1 py-0">
       <ul>
         <li><button class="link link-hover font-medium" onclick={() => open('')}>{profile.bucket}</button></li>
@@ -100,10 +121,11 @@
         {/each}
       </ul>
     </div>
+    <button class="btn btn-primary btn-xs" onclick={() => upload(() => UploadFiles(prefix))}>Upload</button>
     <button class="btn btn-ghost btn-xs" title="Refresh" onclick={() => open(prefix)}>Refresh</button>
   </nav>
 
-  <main class="flex-1 overflow-y-auto">
+  <main class="flex-1 overflow-y-auto drop-target" style="--wails-drop-target: drop">
     {#if error}
       <div class="p-4">
         <div class="alert alert-error text-sm">
@@ -114,8 +136,9 @@
     {/if}
 
     {#if entries.length === 0 && !loading && !error}
-      <div class="h-full flex items-center justify-center text-base-content/40">
-        This folder is empty
+      <div class="h-full flex flex-col items-center justify-center gap-1 text-base-content/40">
+        <span>This folder is empty</span>
+        <span class="text-xs">drop files here to upload</span>
       </div>
     {:else}
       <table class="table table-sm table-pin-rows">
@@ -124,11 +147,12 @@
             <th>Name</th>
             <th class="w-28 text-right">Size</th>
             <th class="w-44">Modified</th>
+            <th class="w-24"></th>
           </tr>
         </thead>
         <tbody>
           {#each entries as entry (entry.key)}
-            <tr class="hover:bg-base-200">
+            <tr class="hover:bg-base-200 group">
               <td>
                 {#if entry.isFolder}
                   <button class="flex items-center gap-2 cursor-pointer w-full text-left" onclick={() => open(entry.key)}>
@@ -151,6 +175,15 @@
                 {entry.isFolder ? '' : fmtSize(entry.size)}
               </td>
               <td class="text-base-content/60">{entry.isFolder ? '' : fmtDate(entry.lastModified)}</td>
+              <td class="text-right">
+                <button
+                  class="btn btn-ghost btn-xs invisible group-hover:visible"
+                  onclick={() =>
+                    download(() => (entry.isFolder ? DownloadPrefix(entry.key) : DownloadObjects([entry.key])))}
+                >
+                  Download
+                </button>
+              </td>
             </tr>
           {/each}
         </tbody>
@@ -173,7 +206,15 @@
     {/if}
   </main>
 
+  <TransfersPanel onuploaded={refresh} />
+
   <footer class="px-4 py-1.5 border-t border-base-300 text-xs text-base-content/50">
     {entries.length}{hasMore ? '+' : ''} items
   </footer>
 </div>
+
+<style>
+  :global(.drop-target.wails-drop-target-active) {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+</style>

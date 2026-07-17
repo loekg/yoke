@@ -1,0 +1,95 @@
+<script lang="ts">
+  import {EventsOn} from '../../wailsjs/runtime/runtime'
+  import {GetTransfers, CancelTransfer, ClearFinishedTransfers} from '../../wailsjs/go/main/App'
+  import type {transfers} from '../../wailsjs/go/models'
+  import {fmtSize} from './format'
+
+  let {onuploaded}: {onuploaded: () => void} = $props()
+
+  let items: transfers.View[] = $state([])
+  let collapsed = $state(false)
+  const seenDone = new Set<string>()
+
+  function apply(snapshot: transfers.View[]) {
+    items = snapshot ?? []
+    let newUploads = false
+    for (const t of items) {
+      if (t.status === 'done' && !seenDone.has(t.id)) {
+        seenDone.add(t.id)
+        if (t.kind === 'upload') newUploads = true
+      }
+    }
+    if (newUploads) onuploaded()
+  }
+
+  GetTransfers().then(apply)
+
+  $effect(() => {
+    const off = EventsOn('transfers', apply)
+    return off
+  })
+
+  const active = $derived(items.filter((t) => t.status === 'queued' || t.status === 'active'))
+  const finished = $derived(items.length - active.length)
+
+  function pct(t: transfers.View): number {
+    if (t.size <= 0) return t.status === 'done' ? 100 : 0
+    return Math.min(100, (t.done / t.size) * 100)
+  }
+</script>
+
+{#if items.length > 0}
+  <div class="border-t border-base-300 bg-base-200">
+    <button
+      class="w-full flex items-center gap-2 px-4 py-1.5 text-xs cursor-pointer hover:bg-base-300"
+      onclick={() => (collapsed = !collapsed)}
+    >
+      <span class="font-medium">Transfers</span>
+      {#if active.length > 0}
+        <span class="badge badge-primary badge-xs">{active.length} active</span>
+      {:else}
+        <span class="badge badge-ghost badge-xs">idle</span>
+      {/if}
+      <span class="flex-1"></span>
+      <span class="text-base-content/50">{collapsed ? '▲' : '▼'}</span>
+    </button>
+
+    {#if !collapsed}
+      <div class="max-h-48 overflow-y-auto px-4 pb-2">
+        {#each items as t (t.id)}
+          <div class="flex items-center gap-3 py-1.5 text-sm">
+            <span class="w-4 text-center shrink-0" title={t.kind}>
+              {t.kind === 'upload' ? '↑' : '↓'}
+            </span>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-baseline gap-2">
+                <span class="truncate">{t.name}</span>
+                <span class="text-xs text-base-content/50 shrink-0">
+                  {#if t.status === 'active'}
+                    {fmtSize(t.done)} / {fmtSize(t.size)}
+                  {:else if t.status === 'failed'}
+                    <span class="text-error" title={t.error}>failed: {t.error}</span>
+                  {:else}
+                    {t.status}
+                  {/if}
+                </span>
+              </div>
+              {#if t.status === 'active' || t.status === 'queued'}
+                <progress class="progress progress-primary w-full h-1.5" value={pct(t)} max="100"></progress>
+              {/if}
+            </div>
+            {#if t.status === 'queued' || t.status === 'active'}
+              <button class="btn btn-ghost btn-xs" title="Cancel" onclick={() => CancelTransfer(t.id)}>✕</button>
+            {/if}
+          </div>
+        {/each}
+
+        {#if finished > 0}
+          <div class="text-right pb-1">
+            <button class="btn btn-ghost btn-xs" onclick={() => ClearFinishedTransfers()}>Clear finished</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/if}
