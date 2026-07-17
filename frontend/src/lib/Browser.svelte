@@ -14,6 +14,7 @@
     ShareLink,
   } from '../../wailsjs/go/main/App'
   import {OnFileDrop, OnFileDropOff, ClipboardSetText} from '../../wailsjs/runtime/runtime'
+  import {SvelteSet} from 'svelte/reactivity'
   import type {profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
   import {fmtSize, fmtDate} from './format'
@@ -36,11 +37,31 @@
     | {type: 'newFolder'}
     | {type: 'rename'; entry: s3.Entry}
     | {type: 'delete'; entry: s3.Entry}
+    | {type: 'deleteSelected'; files: s3.Entry[]; folders: s3.Entry[]}
   let modal: Modal | null = $state(null)
   let modalInput = $state('')
-  let modalStats: s3.PrefixStats | null = $state(null)
+  let modalStats: {count: number; size: number} | null = $state(null)
+  let modalFolderCounts: number[] = $state([])
   let modalBusy = $state(false)
   let modalError = $state('')
+
+  const selected = new SvelteSet<string>()
+  const selectedFiles = $derived(entries.filter((e) => !e.isFolder && selected.has(e.key)))
+  const selectedFolders = $derived(entries.filter((e) => e.isFolder && selected.has(e.key)))
+  const allSelected = $derived(entries.length > 0 && entries.every((e) => selected.has(e.key)))
+
+  function toggleAll() {
+    if (allSelected) {
+      selected.clear()
+    } else {
+      for (const e of entries) selected.add(e.key)
+    }
+  }
+
+  function toggleSelect(key: string) {
+    if (selected.has(key)) selected.delete(key)
+    else selected.add(key)
+  }
 
   const crumbs = $derived(
     prefix
@@ -51,6 +72,7 @@
 
   async function open(newPrefix: string) {
     prefix = newPrefix
+    selected.clear()
     entries = []
     nextToken = ''
     hasMore = false
@@ -75,6 +97,10 @@
       entries = page.entries ?? []
       nextToken = page.nextToken
       hasMore = page.hasMore
+      // drop selections that no longer exist
+      for (const key of [...selected]) {
+        if (!entries.some((e) => e.key === key)) selected.delete(key)
+      }
     } catch (e) {
       error = String(e)
     }
@@ -161,6 +187,31 @@
     }
   }
 
+  function openDeleteSelected() {
+    modalError = ''
+    modalStats = null
+    modalFolderCounts = []
+    const files = selectedFiles
+    const folders = selectedFolders
+    modal = {type: 'deleteSelected', files, folders}
+    const fileCount = files.length
+    const fileSize = files.reduce((sum, e) => sum + e.size, 0)
+    if (folders.length === 0) {
+      modalStats = {count: fileCount, size: fileSize}
+      return
+    }
+    Promise.all(folders.map((f) => StatPrefix(f.key))).then(
+      (stats) => {
+        modalFolderCounts = stats.map((s) => s.count)
+        modalStats = {
+          count: fileCount + stats.reduce((sum, s) => sum + s.count, 0),
+          size: fileSize + stats.reduce((sum, s) => sum + s.size, 0),
+        }
+      },
+      (e) => (modalError = String(e))
+    )
+  }
+
   async function confirmModal() {
     if (!modal) return
     modalBusy = true
@@ -175,6 +226,15 @@
         showToast(`Deleting ${modal.entry.name}, see transfers`)
       } else if (modal.type === 'delete') {
         await DeleteObjects([modal.entry.key])
+      } else if (modal.type === 'deleteSelected') {
+        if (modal.files.length > 0) {
+          await DeleteObjects(modal.files.map((f) => f.key))
+        }
+        for (let i = 0; i < modal.folders.length; i++) {
+          await DeletePrefix(modal.folders[i].key, modalFolderCounts[i] ?? 0)
+        }
+        if (modal.folders.length > 0) showToast('Deleting folders, see transfers')
+        selected.clear()
       }
       modal = null
       await refresh()
@@ -209,6 +269,16 @@
         {/each}
       </ul>
     </div>
+    {#if selected.size > 0}
+      <span class="text-xs text-base-content/60">{selected.size} selected</span>
+      {#if selectedFolders.length === 0}
+        <button class="btn btn-ghost btn-xs" onclick={() => run(() => DownloadObjects(selectedFiles.map((f) => f.key)))}>
+          Download
+        </button>
+      {/if}
+      <button class="btn btn-error btn-xs" onclick={openDeleteSelected}>Delete</button>
+      <div class="divider divider-horizontal mx-0"></div>
+    {/if}
     <button class="btn btn-primary btn-xs" onclick={() => run(() => UploadFiles(prefix))}>Upload</button>
     <button class="btn btn-ghost btn-xs" onclick={openNewFolder}>New folder</button>
     <button class="btn btn-ghost btn-xs" title="Refresh" onclick={() => open(prefix)}>Refresh</button>
@@ -233,6 +303,9 @@
       <table class="table table-sm table-pin-rows">
         <thead>
           <tr>
+            <th class="w-8">
+              <input type="checkbox" class="checkbox checkbox-xs align-middle" checked={allSelected} onchange={toggleAll} />
+            </th>
             <th>Name</th>
             <th class="w-28 text-right">Size</th>
             <th class="w-44">Modified</th>
@@ -242,6 +315,14 @@
         <tbody>
           {#each entries as entry (entry.key)}
             <tr class="hover:bg-base-200 group">
+              <td>
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-xs align-middle"
+                  checked={selected.has(entry.key)}
+                  onchange={() => toggleSelect(entry.key)}
+                />
+              </td>
               <td>
                 {#if entry.isFolder}
                   <button class="flex items-center gap-2 cursor-pointer w-full text-left" onclick={() => open(entry.key)}>
@@ -356,6 +437,23 @@
               Permanently delete <span class="font-medium">{modal.entry.name}</span>? This cannot be undone.
             </p>
           {/if}
+        {:else if modal.type === 'deleteSelected'}
+          <h3 class="font-bold text-base mb-3">Delete {modal.files.length + modal.folders.length} items</h3>
+          {#if modalStats}
+            <p class="text-sm">
+              Permanently delete
+              {#if modal.files.length > 0}<span class="font-medium">{modal.files.length} files</span>{/if}
+              {#if modal.files.length > 0 && modal.folders.length > 0}and{/if}
+              {#if modal.folders.length > 0}<span class="font-medium">{modal.folders.length} folders</span>{/if}?
+              This removes <span class="font-medium">{modalStats.count} objects</span>
+              ({fmtSize(modalStats.size)}) and cannot be undone.
+            </p>
+          {:else}
+            <p class="text-sm flex items-center gap-2">
+              <span class="loading loading-spinner loading-xs"></span>
+              Counting objects...
+            </p>
+          {/if}
         {/if}
 
         {#if modalError}
@@ -365,12 +463,14 @@
         <div class="modal-action">
           <button class="btn btn-ghost btn-sm" onclick={() => (modal = null)}>Cancel</button>
           <button
-            class="btn btn-sm {modal.type === 'delete' ? 'btn-error' : 'btn-primary'}"
-            disabled={modalBusy || (modal.type === 'delete' && modal.entry.isFolder && !modalStats)}
+            class="btn btn-sm {modal.type === 'delete' || modal.type === 'deleteSelected' ? 'btn-error' : 'btn-primary'}"
+            disabled={modalBusy ||
+              (modal.type === 'delete' && modal.entry.isFolder && !modalStats) ||
+              (modal.type === 'deleteSelected' && !modalStats)}
             onclick={confirmModal}
           >
             {#if modalBusy}<span class="loading loading-spinner loading-xs"></span>{/if}
-            {modal.type === 'delete' ? 'Delete' : modal.type === 'rename' ? 'Rename' : 'Create'}
+            {modal.type === 'rename' ? 'Rename' : modal.type === 'newFolder' ? 'Create' : 'Delete'}
           </button>
         </div>
       </div>

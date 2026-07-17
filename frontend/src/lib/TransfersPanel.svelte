@@ -10,7 +10,38 @@
   let collapsed = $state(false)
   const seenDone = new Set<string>()
 
+  // speed is derived on the frontend from successive snapshots and
+  // smoothed with an exponential moving average
+  const speeds = new Map<string, {done: number; time: number; speed: number}>()
+
+  function trackSpeeds(snapshot: transfers.View[]) {
+    const now = performance.now()
+    for (const t of snapshot) {
+      if (t.status !== 'active') {
+        speeds.delete(t.id)
+        continue
+      }
+      const prev = speeds.get(t.id)
+      if (!prev) {
+        speeds.set(t.id, {done: t.done, time: now, speed: 0})
+        continue
+      }
+      const dt = (now - prev.time) / 1000
+      if (dt < 0.1) continue
+      const inst = (t.done - prev.done) / dt
+      const speed = prev.speed > 0 ? prev.speed * 0.7 + inst * 0.3 : inst
+      speeds.set(t.id, {done: t.done, time: now, speed})
+    }
+  }
+
+  function speedOf(t: transfers.View): string {
+    const s = speeds.get(t.id)?.speed ?? 0
+    if (s <= 0) return ''
+    return t.kind === 'delete' ? ` · ${Math.round(s)} obj/s` : ` · ${fmtSize(s)}/s`
+  }
+
   function apply(snapshot: transfers.View[]) {
+    trackSpeeds(snapshot ?? [])
     items = snapshot ?? []
     let bucketChanged = false
     for (const t of items) {
@@ -67,9 +98,9 @@
                 <span class="text-xs text-base-content/50 shrink-0">
                   {#if t.status === 'active'}
                     {#if t.kind === 'delete'}
-                      {t.done} / {t.size} objects
+                      {t.done} / {t.size} objects{speedOf(t)}
                     {:else}
-                      {fmtSize(t.done)} / {fmtSize(t.size)}
+                      {fmtSize(t.done)} / {fmtSize(t.size)}{speedOf(t)}
                     {/if}
                   {:else if t.status === 'failed'}
                     <span class="text-error" title={t.error}>failed: {t.error}</span>
