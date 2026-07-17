@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5b5bd6"/>
+      <stop offset="1" stop-color="#3f3fa8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background: rounded square with transparent margin -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)"/>
+
+  <!-- yoke beam: one clean arch -->
+  <path d="M232 428 C 380 332, 644 332, 792 428"
+        fill="none" stroke="#ffffff" stroke-width="54" stroke-linecap="round"/>
+
+  <!-- ropes -->
+  <line x1="262" y1="436" x2="262" y2="590" stroke="#ffffff" stroke-width="26" stroke-linecap="round"/>
+  <line x1="762" y1="436" x2="762" y2="590" stroke="#ffffff" stroke-width="26" stroke-linecap="round"/>
+
+  <!-- buckets: tapered, filled -->
+  <path d="M178 584 L 346 584 Q 352 584 351 592 L 330 750 Q 328 764 314 764 L 210 764 Q 196 764 194 750 L 173 592 Q 172 584 178 584 Z" fill="#ffffff"/>
+  <path d="M678 584 L 846 584 Q 852 584 851 592 L 830 750 Q 828 764 814 764 L 710 764 Q 696 764 694 750 L 673 592 Q 672 584 678 584 Z" fill="#ffffff"/>
+
+  <!-- bucket hoop detail -->
+  <line x1="184" y1="636" x2="340" y2="636" stroke="#4646b8" stroke-width="16"/>
+  <line x1="684" y1="636" x2="840" y2="636" stroke="#4646b8" stroke-width="16"/>
+</svg>
