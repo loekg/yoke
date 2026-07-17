@@ -58,9 +58,25 @@
     }
   }
 
-  function toggleSelect(key: string) {
+  // shift-click anchor: index of the last individually clicked row
+  let anchorIndex: number | null = null
+
+  function clickSelect(index: number, e: MouseEvent) {
+    if (e.shiftKey && anchorIndex !== null && anchorIndex < entries.length) {
+      const lo = Math.min(anchorIndex, index)
+      const hi = Math.max(anchorIndex, index)
+      // extend the anchor's state across the range
+      const selecting = selected.has(entries[anchorIndex].key)
+      for (let i = lo; i <= hi; i++) {
+        if (selecting) selected.add(entries[i].key)
+        else selected.delete(entries[i].key)
+      }
+      return
+    }
+    const key = entries[index].key
     if (selected.has(key)) selected.delete(key)
     else selected.add(key)
+    anchorIndex = index
   }
 
   const crumbs = $derived(
@@ -73,6 +89,7 @@
   async function open(newPrefix: string) {
     prefix = newPrefix
     selected.clear()
+    anchorIndex = null
     entries = []
     nextToken = ''
     hasMore = false
@@ -313,14 +330,14 @@
           </tr>
         </thead>
         <tbody>
-          {#each entries as entry (entry.key)}
+          {#each entries as entry, i (entry.key)}
             <tr class="hover:bg-base-200 group">
-              <td>
+              <td class="select-none">
                 <input
                   type="checkbox"
                   class="checkbox checkbox-xs align-middle"
                   checked={selected.has(entry.key)}
-                  onchange={() => toggleSelect(entry.key)}
+                  onclick={(e) => clickSelect(i, e)}
                 />
               </td>
               <td>
