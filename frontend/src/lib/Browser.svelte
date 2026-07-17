@@ -266,7 +266,15 @@
     Disconnect()
     ondisconnect()
   }
+
+  $effect(() => {
+    if (modal && (modal.type === 'newFolder' || modal.type === 'rename')) {
+      setTimeout(() => document.querySelector<HTMLInputElement>('.modal input')?.focus(), 0)
+    }
+  })
 </script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && (modal = null)} />
 
 <div class="h-full flex flex-col bg-base-100">
   <header class="navbar bg-base-200 border-b border-base-300 min-h-12 px-4">
@@ -278,7 +286,7 @@
   </header>
 
   <nav class="px-4 py-2 border-b border-base-300 flex items-center gap-2">
-    <div class="breadcrumbs text-sm flex-1 py-0">
+    <div class="breadcrumbs text-sm flex-1 py-0 min-w-0">
       <ul>
         <li><button class="link link-hover font-medium" onclick={() => open('')}>{profile.bucket}</button></li>
         {#each crumbs as crumb (crumb.prefix)}
@@ -370,7 +378,7 @@
                 >
                   Download
                 </button>
-                <div class="dropdown dropdown-end">
+                <div class="dropdown dropdown-end {i >= entries.length - 2 && entries.length > 4 ? 'dropdown-top' : ''}">
                   <!-- div+tabindex, not button: WKWebView doesn't focus buttons on click -->
                   <div tabindex="0" role="button" class="btn btn-ghost btn-xs text-base-content/50">⋯</div>
                   <ul tabindex="0" class="dropdown-content menu menu-sm bg-base-100 rounded-box shadow-md border border-base-300 w-40 z-10">

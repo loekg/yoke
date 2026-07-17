@@ -63,6 +63,23 @@
   const active = $derived(items.filter((t) => t.status === 'queued' || t.status === 'active'))
   const finished = $derived(items.length - active.length)
 
+  // active on top, queued below, finished at the bottom; stable within groups
+  const rank = (s: string) => (s === 'active' ? 0 : s === 'queued' ? 1 : 2)
+  const sorted = $derived(
+    items
+      .map((t, i) => ({t, i}))
+      .sort((a, b) => rank(a.t.status) - rank(b.t.status) || a.i - b.i)
+      .map((x) => x.t)
+  )
+
+  const totalSpeed = $derived.by(() => {
+    let sum = 0
+    for (const t of items) {
+      if (t.status === 'active' && t.kind !== 'delete') sum += speeds.get(t.id)?.speed ?? 0
+    }
+    return sum
+  })
+
   function pct(t: transfers.View): number {
     if (t.size <= 0) return t.status === 'done' ? 100 : 0
     return Math.min(100, (t.done / t.size) * 100)
@@ -78,6 +95,9 @@
       <span class="font-medium">Transfers</span>
       {#if active.length > 0}
         <span class="badge badge-primary badge-xs">{active.length} active</span>
+        {#if totalSpeed > 0}
+          <span class="text-base-content/50">{fmtSize(totalSpeed)}/s</span>
+        {/if}
       {:else}
         <span class="badge badge-ghost badge-xs">idle</span>
       {/if}
@@ -87,7 +107,7 @@
 
     {#if !collapsed}
       <div class="max-h-48 overflow-y-auto px-4 pb-2">
-        {#each items as t (t.id)}
+        {#each sorted as t (t.id)}
           <div class="flex items-center gap-3 py-1.5 text-sm">
             <span class="w-4 text-center shrink-0" title={t.kind}>
               {t.kind === 'upload' ? '↑' : t.kind === 'download' ? '↓' : '🗑'}

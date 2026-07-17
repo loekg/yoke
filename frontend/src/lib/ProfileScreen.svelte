@@ -58,8 +58,19 @@
     }
   }
 
+  // click-again-to-confirm: window.confirm() is unreliable in webviews
+  let confirmDeleteId = $state('')
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined
+
   async function remove(p: profiles.Profile) {
-    if (!confirm(`Delete profile "${p.name}"?`)) return
+    if (confirmDeleteId !== p.id) {
+      confirmDeleteId = p.id
+      clearTimeout(confirmTimer)
+      confirmTimer = setTimeout(() => (confirmDeleteId = ''), 3000)
+      return
+    }
+    confirmDeleteId = ''
+    clearTimeout(confirmTimer)
     error = ''
     try {
       await DeleteProfile(p.id)
@@ -68,6 +79,12 @@
       error = String(e)
     }
   }
+
+  $effect(() => {
+    if (form) {
+      setTimeout(() => document.getElementById('profile-name')?.focus(), 0)
+    }
+  })
 
   async function connect(p: profiles.Profile) {
     error = ''
@@ -101,28 +118,28 @@
         <div class="card-body gap-3">
           <h2 class="card-title text-lg">{form.id ? 'Edit profile' : 'New profile'}</h2>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Name</span>
-            <input class="input w-full" placeholder="My storage" bind:value={form.name} />
-          </label>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Name</legend>
+            <input id="profile-name" class="input w-full" placeholder="My storage" bind:value={form.name} />
+          </fieldset>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Endpoint</span>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Endpoint</legend>
             <input class="input w-full" placeholder="https://store01.example.com" bind:value={form.endpoint} />
-          </label>
+          </fieldset>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Bucket</span>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Bucket</legend>
             <input class="input w-full" placeholder="my-bucket" bind:value={form.bucket} />
-          </label>
+          </fieldset>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Access key</span>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Access key</legend>
             <input class="input w-full" autocomplete="off" bind:value={form.accessKey} />
-          </label>
+          </fieldset>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Secret key</span>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Secret key</legend>
             <input
               class="input w-full"
               type="password"
@@ -130,13 +147,13 @@
               placeholder={form.id ? 'unchanged' : ''}
               bind:value={secretKey}
             />
-            <span class="label-text-alt text-base-content/50 mt-1">stored in your system keychain</span>
-          </label>
+            <p class="label">stored in your system keychain</p>
+          </fieldset>
 
-          <label class="form-control w-full">
-            <span class="label-text mb-1">Region</span>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">Region</legend>
             <input class="input w-full" bind:value={form.region} />
-          </label>
+          </fieldset>
 
           <div class="card-actions justify-end mt-2">
             <button class="btn btn-ghost" onclick={() => (form = null)}>Cancel</button>
@@ -175,7 +192,12 @@
                   </div>
                 </button>
                 <button class="btn btn-ghost btn-xs" onclick={() => editProfile(p)}>Edit</button>
-                <button class="btn btn-ghost btn-xs text-error" onclick={() => remove(p)}>Delete</button>
+                <button
+                  class="btn btn-xs {confirmDeleteId === p.id ? 'btn-error' : 'btn-ghost text-error'}"
+                  onclick={() => remove(p)}
+                >
+                  {confirmDeleteId === p.id ? 'Confirm?' : 'Delete'}
+                </button>
               </div>
             {/each}
           {/if}
