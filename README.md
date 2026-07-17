@@ -10,7 +10,7 @@ Windows and Linux.
 
 ## AI disclaimer
 
-Yoke is developed by [devnomads](https://devnomads.nl) with
+Yoke is developed by [DevNomads](https://devnomads.nl) with
 substantial AI assistance: most of the code in this repository was
 written by Claude (Anthropic) working under human direction, and is
 reviewed and tested before release.
