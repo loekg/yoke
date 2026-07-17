@@ -273,8 +273,9 @@
                   Download
                 </button>
                 <div class="dropdown dropdown-end">
-                  <button class="btn btn-ghost btn-xs text-base-content/50">⋯</button>
-                  <ul class="dropdown-content menu menu-sm bg-base-100 rounded-box shadow-md border border-base-300 w-40 z-10">
+                  <!-- div+tabindex, not button: WKWebView doesn't focus buttons on click -->
+                  <div tabindex="0" role="button" class="btn btn-ghost btn-xs text-base-content/50">⋯</div>
+                  <ul tabindex="0" class="dropdown-content menu menu-sm bg-base-100 rounded-box shadow-md border border-base-300 w-40 z-10">
                     {#if !entry.isFolder}
                       <li><button onclick={() => share(entry)}>Share link</button></li>
                       <li><button onclick={() => openRename(entry)}>Rename</button></li>
