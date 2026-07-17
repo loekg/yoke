@@ -14,6 +14,18 @@ export function Connect(arg1) {
   return window['go']['main']['App']['Connect'](arg1);
 }
 
+export function CreateFolder(arg1, arg2) {
+  return window['go']['main']['App']['CreateFolder'](arg1, arg2);
+}
+
+export function DeleteObjects(arg1) {
+  return window['go']['main']['App']['DeleteObjects'](arg1);
+}
+
+export function DeletePrefix(arg1, arg2) {
+  return window['go']['main']['App']['DeletePrefix'](arg1, arg2);
+}
+
 export function DeleteProfile(arg1) {
   return window['go']['main']['App']['DeleteProfile'](arg1);
 }
@@ -42,8 +54,20 @@ export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
 
+export function RenameObject(arg1, arg2) {
+  return window['go']['main']['App']['RenameObject'](arg1, arg2);
+}
+
 export function SaveProfile(arg1, arg2) {
   return window['go']['main']['App']['SaveProfile'](arg1, arg2);
+}
+
+export function ShareLink(arg1, arg2) {
+  return window['go']['main']['App']['ShareLink'](arg1, arg2);
+}
+
+export function StatPrefix(arg1) {
+  return window['go']['main']['App']['StatPrefix'](arg1);
 }
 
 export function UploadFiles(arg1) {

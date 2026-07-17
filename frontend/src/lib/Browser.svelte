@@ -1,6 +1,19 @@
 <script lang="ts">
-  import {List, Disconnect, UploadFiles, UploadPaths, DownloadObjects, DownloadPrefix} from '../../wailsjs/go/main/App'
-  import {OnFileDrop, OnFileDropOff} from '../../wailsjs/runtime/runtime'
+  import {
+    List,
+    Disconnect,
+    UploadFiles,
+    UploadPaths,
+    DownloadObjects,
+    DownloadPrefix,
+    DeleteObjects,
+    DeletePrefix,
+    StatPrefix,
+    RenameObject,
+    CreateFolder,
+    ShareLink,
+  } from '../../wailsjs/go/main/App'
+  import {OnFileDrop, OnFileDropOff, ClipboardSetText} from '../../wailsjs/runtime/runtime'
   import type {profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
   import {fmtSize, fmtDate} from './format'
@@ -16,6 +29,18 @@
   let hasMore = $state(false)
   let loading = $state(false)
   let error = $state('')
+  let toast = $state('')
+  let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+  type Modal =
+    | {type: 'newFolder'}
+    | {type: 'rename'; entry: s3.Entry}
+    | {type: 'delete'; entry: s3.Entry}
+  let modal: Modal | null = $state(null)
+  let modalInput = $state('')
+  let modalStats: s3.PrefixStats | null = $state(null)
+  let modalBusy = $state(false)
+  let modalError = $state('')
 
   const crumbs = $derived(
     prefix
@@ -74,12 +99,12 @@
 
   $effect(() => {
     OnFileDrop((_x, _y, paths) => {
-      if (paths?.length) upload(() => UploadPaths(prefix, paths))
+      if (paths?.length) run(() => UploadPaths(prefix, paths))
     }, true)
     return () => OnFileDropOff()
   })
 
-  async function upload(action: () => Promise<void>) {
+  async function run(action: () => Promise<unknown>) {
     error = ''
     try {
       await action()
@@ -88,12 +113,75 @@
     }
   }
 
-  async function download(action: () => Promise<void>) {
+  function closeMenu() {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+  }
+
+  function showToast(message: string) {
+    toast = message
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => (toast = ''), 3000)
+  }
+
+  async function share(entry: s3.Entry) {
+    closeMenu()
     error = ''
     try {
-      await action()
+      const url = await ShareLink(entry.key, 7)
+      await ClipboardSetText(url)
+      showToast('Download link copied, valid for 7 days')
     } catch (e) {
       error = String(e)
+    }
+  }
+
+  function openNewFolder() {
+    modalInput = ''
+    modalError = ''
+    modal = {type: 'newFolder'}
+  }
+
+  function openRename(entry: s3.Entry) {
+    closeMenu()
+    modalInput = entry.name
+    modalError = ''
+    modal = {type: 'rename', entry}
+  }
+
+  function openDelete(entry: s3.Entry) {
+    closeMenu()
+    modalError = ''
+    modalStats = null
+    modal = {type: 'delete', entry}
+    if (entry.isFolder) {
+      StatPrefix(entry.key).then(
+        (s) => (modalStats = s),
+        (e) => (modalError = String(e))
+      )
+    }
+  }
+
+  async function confirmModal() {
+    if (!modal) return
+    modalBusy = true
+    modalError = ''
+    try {
+      if (modal.type === 'newFolder') {
+        await CreateFolder(prefix, modalInput)
+      } else if (modal.type === 'rename') {
+        await RenameObject(modal.entry.key, modalInput)
+      } else if (modal.type === 'delete' && modal.entry.isFolder) {
+        await DeletePrefix(modal.entry.key, modalStats?.count ?? 0)
+        showToast(`Deleting ${modal.entry.name}, see transfers`)
+      } else if (modal.type === 'delete') {
+        await DeleteObjects([modal.entry.key])
+      }
+      modal = null
+      await refresh()
+    } catch (e) {
+      modalError = String(e)
+    } finally {
+      modalBusy = false
     }
   }
 
@@ -121,7 +209,8 @@
         {/each}
       </ul>
     </div>
-    <button class="btn btn-primary btn-xs" onclick={() => upload(() => UploadFiles(prefix))}>Upload</button>
+    <button class="btn btn-primary btn-xs" onclick={() => run(() => UploadFiles(prefix))}>Upload</button>
+    <button class="btn btn-ghost btn-xs" onclick={openNewFolder}>New folder</button>
     <button class="btn btn-ghost btn-xs" title="Refresh" onclick={() => open(prefix)}>Refresh</button>
   </nav>
 
@@ -147,7 +236,7 @@
             <th>Name</th>
             <th class="w-28 text-right">Size</th>
             <th class="w-44">Modified</th>
-            <th class="w-24"></th>
+            <th class="w-32"></th>
           </tr>
         </thead>
         <tbody>
@@ -175,14 +264,24 @@
                 {entry.isFolder ? '' : fmtSize(entry.size)}
               </td>
               <td class="text-base-content/60">{entry.isFolder ? '' : fmtDate(entry.lastModified)}</td>
-              <td class="text-right">
+              <td class="text-right whitespace-nowrap">
                 <button
                   class="btn btn-ghost btn-xs invisible group-hover:visible"
                   onclick={() =>
-                    download(() => (entry.isFolder ? DownloadPrefix(entry.key) : DownloadObjects([entry.key])))}
+                    run(() => (entry.isFolder ? DownloadPrefix(entry.key) : DownloadObjects([entry.key])))}
                 >
                   Download
                 </button>
+                <div class="dropdown dropdown-end">
+                  <button class="btn btn-ghost btn-xs text-base-content/50">⋯</button>
+                  <ul class="dropdown-content menu menu-sm bg-base-100 rounded-box shadow-md border border-base-300 w-40 z-10">
+                    {#if !entry.isFolder}
+                      <li><button onclick={() => share(entry)}>Share link</button></li>
+                      <li><button onclick={() => openRename(entry)}>Rename</button></li>
+                    {/if}
+                    <li><button class="text-error" onclick={() => openDelete(entry)}>Delete</button></li>
+                  </ul>
+                </div>
               </td>
             </tr>
           {/each}
@@ -206,11 +305,77 @@
     {/if}
   </main>
 
-  <TransfersPanel onuploaded={refresh} />
+  <TransfersPanel onchanged={refresh} />
 
   <footer class="px-4 py-1.5 border-t border-base-300 text-xs text-base-content/50">
     {entries.length}{hasMore ? '+' : ''} items
   </footer>
+
+  {#if toast}
+    <div class="toast toast-bottom toast-center z-20">
+      <div class="alert alert-success text-sm py-2">{toast}</div>
+    </div>
+  {/if}
+
+  {#if modal}
+    <div class="modal modal-open">
+      <div class="modal-box max-w-sm">
+        {#if modal.type === 'newFolder'}
+          <h3 class="font-bold text-base mb-3">New folder</h3>
+          <input
+            class="input w-full"
+            placeholder="folder name"
+            bind:value={modalInput}
+            onkeydown={(e) => e.key === 'Enter' && confirmModal()}
+          />
+        {:else if modal.type === 'rename'}
+          <h3 class="font-bold text-base mb-3">Rename {modal.entry.name}</h3>
+          <input
+            class="input w-full"
+            bind:value={modalInput}
+            onkeydown={(e) => e.key === 'Enter' && confirmModal()}
+          />
+        {:else if modal.type === 'delete'}
+          <h3 class="font-bold text-base mb-3">Delete {modal.entry.isFolder ? 'folder' : 'file'}</h3>
+          {#if modal.entry.isFolder}
+            {#if modalStats}
+              <p class="text-sm">
+                Permanently delete <span class="font-medium">{modal.entry.name}</span> and everything in it?
+                This removes <span class="font-medium">{modalStats.count} objects</span>
+                ({fmtSize(modalStats.size)}) and cannot be undone.
+              </p>
+            {:else}
+              <p class="text-sm flex items-center gap-2">
+                <span class="loading loading-spinner loading-xs"></span>
+                Counting objects in {modal.entry.name}...
+              </p>
+            {/if}
+          {:else}
+            <p class="text-sm">
+              Permanently delete <span class="font-medium">{modal.entry.name}</span>? This cannot be undone.
+            </p>
+          {/if}
+        {/if}
+
+        {#if modalError}
+          <div class="alert alert-error text-sm mt-3 py-2"><span>{modalError}</span></div>
+        {/if}
+
+        <div class="modal-action">
+          <button class="btn btn-ghost btn-sm" onclick={() => (modal = null)}>Cancel</button>
+          <button
+            class="btn btn-sm {modal.type === 'delete' ? 'btn-error' : 'btn-primary'}"
+            disabled={modalBusy || (modal.type === 'delete' && modal.entry.isFolder && !modalStats)}
+            onclick={confirmModal}
+          >
+            {#if modalBusy}<span class="loading loading-spinner loading-xs"></span>{/if}
+            {modal.type === 'delete' ? 'Delete' : modal.type === 'rename' ? 'Rename' : 'Create'}
+          </button>
+        </div>
+      </div>
+      <button class="modal-backdrop" onclick={() => (modal = null)} aria-label="close"></button>
+    </div>
+  {/if}
 </div>
 
 <style>

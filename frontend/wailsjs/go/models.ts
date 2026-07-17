@@ -81,6 +81,20 @@ export namespace s3 {
 		    return a;
 		}
 	}
+	export class PrefixStats {
+	    count: number;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new PrefixStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.count = source["count"];
+	        this.size = source["size"];
+	    }
+	}
 
 }
 

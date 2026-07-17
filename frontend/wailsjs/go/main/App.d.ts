@@ -10,6 +10,12 @@ export function ClearFinishedTransfers():Promise<void>;
 
 export function Connect(arg1:string):Promise<void>;
 
+export function CreateFolder(arg1:string,arg2:string):Promise<void>;
+
+export function DeleteObjects(arg1:Array<string>):Promise<void>;
+
+export function DeletePrefix(arg1:string,arg2:number):Promise<void>;
+
 export function DeleteProfile(arg1:string):Promise<void>;
 
 export function Disconnect():Promise<void>;
@@ -24,7 +30,13 @@ export function List(arg1:string,arg2:string):Promise<s3.ListPage>;
 
 export function ListProfiles():Promise<Array<profiles.Profile>>;
 
+export function RenameObject(arg1:string,arg2:string):Promise<void>;
+
 export function SaveProfile(arg1:profiles.Profile,arg2:string):Promise<profiles.Profile>;
+
+export function ShareLink(arg1:string,arg2:number):Promise<string>;
+
+export function StatPrefix(arg1:string):Promise<s3.PrefixStats>;
 
 export function UploadFiles(arg1:string):Promise<void>;
 

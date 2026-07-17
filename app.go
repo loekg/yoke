@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -250,6 +251,94 @@ func (a *App) enqueueDownload(client *s3.Client, key, localPath string, size int
 		func(ctx context.Context, progress func(int64)) error {
 			return client.Download(ctx, key, localPath, progress)
 		})
+}
+
+// --- manage ---
+
+// DeleteObjects removes individual objects (files, not folders).
+func (a *App) DeleteObjects(keys []string) error {
+	client, err := a.requireClient()
+	if err != nil {
+		return err
+	}
+	var errs []string
+	for _, key := range keys {
+		if err := client.Delete(a.ctx, key); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", key, err))
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// StatPrefix counts objects and bytes under a prefix, for the
+// recursive-delete confirmation dialog.
+func (a *App) StatPrefix(prefix string) (s3.PrefixStats, error) {
+	client, err := a.requireClient()
+	if err != nil {
+		return s3.PrefixStats{}, err
+	}
+	return client.StatPrefix(prefix)
+}
+
+// DeletePrefix queues a recursive delete of everything under prefix.
+// count (from StatPrefix) drives the progress bar in object counts.
+func (a *App) DeletePrefix(prefix string, count int64) error {
+	client, err := a.requireClient()
+	if err != nil {
+		return err
+	}
+	name := path.Base(strings.TrimSuffix(prefix, "/"))
+	a.transfers.Enqueue("delete", name, prefix, count,
+		func(ctx context.Context, progress func(int64)) error {
+			return client.DeletePrefix(ctx, prefix, progress)
+		})
+	return nil
+}
+
+// RenameObject gives an object a new name within its folder.
+func (a *App) RenameObject(oldKey, newName string) error {
+	client, err := a.requireClient()
+	if err != nil {
+		return err
+	}
+	newName = strings.TrimSpace(newName)
+	if newName == "" || strings.Contains(newName, "/") {
+		return errors.New("invalid name")
+	}
+	dir := ""
+	if i := strings.LastIndex(oldKey, "/"); i >= 0 {
+		dir = oldKey[:i+1]
+	}
+	return client.Rename(a.ctx, oldKey, dir+newName)
+}
+
+// CreateFolder creates an empty folder under prefix.
+func (a *App) CreateFolder(prefix, name string) error {
+	client, err := a.requireClient()
+	if err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || strings.Contains(name, "/") {
+		return errors.New("invalid folder name")
+	}
+	return client.CreateFolder(a.ctx, prefix+name+"/")
+}
+
+// ShareLink returns a presigned download URL valid for the given
+// number of days (S3 caps presigned URLs at 7 days).
+func (a *App) ShareLink(key string, days int) (string, error) {
+	client, err := a.requireClient()
+	if err != nil {
+		return "", err
+	}
+	if days < 1 || days > 7 {
+		days = 7
+	}
+	return client.PresignGet(a.ctx, key, time.Duration(days)*24*time.Hour)
 }
 
 // uniquePath appends " (n)" before the extension until the path does

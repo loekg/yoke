@@ -4,7 +4,7 @@
   import type {transfers} from '../../wailsjs/go/models'
   import {fmtSize} from './format'
 
-  let {onuploaded}: {onuploaded: () => void} = $props()
+  let {onchanged}: {onchanged: () => void} = $props()
 
   let items: transfers.View[] = $state([])
   let collapsed = $state(false)
@@ -12,14 +12,14 @@
 
   function apply(snapshot: transfers.View[]) {
     items = snapshot ?? []
-    let newUploads = false
+    let bucketChanged = false
     for (const t of items) {
       if (t.status === 'done' && !seenDone.has(t.id)) {
         seenDone.add(t.id)
-        if (t.kind === 'upload') newUploads = true
+        if (t.kind === 'upload' || t.kind === 'delete') bucketChanged = true
       }
     }
-    if (newUploads) onuploaded()
+    if (bucketChanged) onchanged()
   }
 
   GetTransfers().then(apply)
@@ -59,14 +59,18 @@
         {#each items as t (t.id)}
           <div class="flex items-center gap-3 py-1.5 text-sm">
             <span class="w-4 text-center shrink-0" title={t.kind}>
-              {t.kind === 'upload' ? '↑' : '↓'}
+              {t.kind === 'upload' ? '↑' : t.kind === 'download' ? '↓' : '🗑'}
             </span>
             <div class="flex-1 min-w-0">
               <div class="flex items-baseline gap-2">
                 <span class="truncate">{t.name}</span>
                 <span class="text-xs text-base-content/50 shrink-0">
                   {#if t.status === 'active'}
-                    {fmtSize(t.done)} / {fmtSize(t.size)}
+                    {#if t.kind === 'delete'}
+                      {t.done} / {t.size} objects
+                    {:else}
+                      {fmtSize(t.done)} / {fmtSize(t.size)}
+                    {/if}
                   {:else if t.status === 'failed'}
                     <span class="text-error" title={t.error}>failed: {t.error}</span>
                   {:else}
