@@ -17,6 +17,7 @@
   import {SvelteSet} from 'svelte/reactivity'
   import type {profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
+  import FileIcon from './FileIcon.svelte'
   import {fmtSize, fmtDate} from './format'
 
   let {
@@ -358,10 +359,7 @@
                   </button>
                 {:else}
                   <div class="flex items-center gap-2">
-                    <svg class="w-4 h-4 text-base-content/40 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/>
-                      <path d="M14 2v4a2 2 0 0 0 2 2h4"/>
-                    </svg>
+                    <FileIcon name={entry.name} />
                     <span>{entry.name}</span>
                   </div>
                 {/if}
