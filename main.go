@@ -22,6 +22,10 @@ func main() {
 		Height:    720,
 		MinWidth:  700,
 		MinHeight: 450,
+		// leaving max at 0 pins the window to the startup monitor's
+		// size on linux (wails turns 0 into a monitor-sized gtk hint)
+		MaxWidth:  16384,
+		MaxHeight: 16384,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
