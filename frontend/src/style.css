@@ -14,3 +14,15 @@ body,
 html {
   overscroll-behavior: none;
 }
+
+/* daisyui draws an offset outline around focused fields on top of
+   their border; a border color change alone looks cleaner */
+.input:focus,
+.input:focus-within,
+.textarea:focus,
+.textarea:focus-within,
+.select:focus,
+.select:focus-within {
+  outline: none;
+  border-color: var(--color-primary);
+}

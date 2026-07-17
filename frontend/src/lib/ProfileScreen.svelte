@@ -103,28 +103,28 @@
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Name</span>
-            <input class="input input-bordered w-full" placeholder="My storage" bind:value={form.name} />
+            <input class="input w-full" placeholder="My storage" bind:value={form.name} />
           </label>
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Endpoint</span>
-            <input class="input input-bordered w-full" placeholder="https://store01.example.com" bind:value={form.endpoint} />
+            <input class="input w-full" placeholder="https://store01.example.com" bind:value={form.endpoint} />
           </label>
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Bucket</span>
-            <input class="input input-bordered w-full" placeholder="my-bucket" bind:value={form.bucket} />
+            <input class="input w-full" placeholder="my-bucket" bind:value={form.bucket} />
           </label>
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Access key</span>
-            <input class="input input-bordered w-full" autocomplete="off" bind:value={form.accessKey} />
+            <input class="input w-full" autocomplete="off" bind:value={form.accessKey} />
           </label>
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Secret key</span>
             <input
-              class="input input-bordered w-full"
+              class="input w-full"
               type="password"
               autocomplete="off"
               placeholder={form.id ? 'unchanged' : ''}
@@ -135,7 +135,7 @@
 
           <label class="form-control w-full">
             <span class="label-text mb-1">Region</span>
-            <input class="input input-bordered w-full" bind:value={form.region} />
+            <input class="input w-full" bind:value={form.region} />
           </label>
 
           <div class="card-actions justify-end mt-2">
