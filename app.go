@@ -202,15 +202,36 @@ func (a *App) enqueueUpload(client *s3.Client, key, localPath string, size int64
 		})
 }
 
-// DownloadObjects asks for a target directory and queues the given
-// object keys for download.
+// DownloadObjects queues object keys for download. A single file
+// gets a save dialog with its name prefilled; multiple files get a
+// directory picker.
 func (a *App) DownloadObjects(keys []string) error {
 	client, err := a.requireClient()
 	if err != nil {
 		return err
 	}
+
+	if len(keys) == 1 {
+		target, err := wruntime.SaveFileDialog(a.ctx, wruntime.SaveDialogOptions{
+			Title:                "Save file",
+			DefaultFilename:      path.Base(keys[0]),
+			CanCreateDirectories: true,
+		})
+		if err != nil || target == "" {
+			return err
+		}
+		size, err := client.Stat(a.ctx, keys[0])
+		if err != nil {
+			return err
+		}
+		// no uniquePath here: the save dialog already confirmed overwriting
+		a.enqueueDownload(client, keys[0], target, size)
+		return nil
+	}
+
 	dir, err := wruntime.OpenDirectoryDialog(a.ctx, wruntime.OpenDialogOptions{
-		Title: "Choose download location",
+		Title:                "Choose download location",
+		CanCreateDirectories: true,
 	})
 	if err != nil || dir == "" {
 		return err
@@ -233,7 +254,8 @@ func (a *App) DownloadPrefix(prefix string) error {
 		return err
 	}
 	dir, err := wruntime.OpenDirectoryDialog(a.ctx, wruntime.OpenDialogOptions{
-		Title: "Choose download location",
+		Title:                "Choose where to save the folder",
+		CanCreateDirectories: true,
 	})
 	if err != nil || dir == "" {
 		return err
