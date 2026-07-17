@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@plugin "daisyui" {
+  themes: light --default, dark --prefersdark;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+/* the app window is not a web page: no text selection on chrome,
+   no rubber-band overscroll */
+html {
+  overscroll-behavior: none;
+}
