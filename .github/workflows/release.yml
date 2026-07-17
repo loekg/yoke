@@ -57,7 +57,26 @@ jobs:
           node-version: '22'
       - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
       - run: $(go env GOPATH)/bin/wails build -platform darwin/universal
-      - run: hdiutil create -volname "Yoke" -srcfolder build/bin/yoke.app -ov -format UDZO yoke-macos-universal.dmg
+      - run: brew install create-dmg
+      # classic installer layout: app on the left, applications link on
+      # the right. create-dmg drives finder via applescript, which can
+      # flake on runners, hence the retries.
+      - run: |
+          for i in 1 2 3; do
+            create-dmg \
+              --volname "Yoke" \
+              --window-pos 200 120 \
+              --window-size 540 380 \
+              --icon-size 128 \
+              --icon "yoke.app" 140 180 \
+              --hide-extension "yoke.app" \
+              --app-drop-link 400 180 \
+              yoke-macos-universal.dmg build/bin/yoke.app && break
+            echo "create-dmg attempt $i failed, retrying"
+            rm -f yoke-macos-universal.dmg
+            sleep 5
+          done
+          test -f yoke-macos-universal.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos
