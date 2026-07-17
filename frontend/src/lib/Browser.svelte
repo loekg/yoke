@@ -18,6 +18,7 @@
   import type {profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
   import FileIcon from './FileIcon.svelte'
+  import ThemeToggle from './ThemeToggle.svelte'
   import {fmtSize, fmtDate} from './format'
 
   let {
@@ -283,6 +284,7 @@
       <span class="font-bold">Yoke</span>
       <span class="badge badge-ghost badge-sm">{profile.name} · {profile.bucket}</span>
     </div>
+    <ThemeToggle />
     <button class="btn btn-ghost btn-sm" onclick={disconnect}>Disconnect</button>
   </header>
 

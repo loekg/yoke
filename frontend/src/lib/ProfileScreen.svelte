@@ -1,6 +1,7 @@
 <script lang="ts">
   import {ListProfiles, SaveProfile, DeleteProfile, Connect} from '../../wailsjs/go/main/App'
   import {profiles} from '../../wailsjs/go/models'
+  import ThemeToggle from './ThemeToggle.svelte'
 
   let {onconnected}: {onconnected: (p: profiles.Profile) => void} = $props()
 
@@ -103,6 +104,9 @@
 <!-- explicit scroll container: webkitgtk does not deliver wheel
      events to body-level scrolling, only to overflow elements -->
 <div class="h-full overflow-y-auto bg-base-200">
+  <div class="absolute top-3 right-3">
+    <ThemeToggle />
+  </div>
   <div class="min-h-full flex items-center justify-center p-6">
     <div class="w-full max-w-md">
     <div class="text-center mb-6">
