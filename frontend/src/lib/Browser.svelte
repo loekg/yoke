@@ -222,8 +222,18 @@
 
   open('')
 
+  // wails clears its own drop highlight on the DOM drop event, but with
+  // DisableWebViewDrop the webview never dispatches one, so the ring around
+  // the file pane would stay for good once the upload started
+  function clearDropHighlight() {
+    for (const el of Array.from(document.getElementsByClassName('wails-drop-target-active'))) {
+      el.classList.remove('wails-drop-target-active')
+    }
+  }
+
   $effect(() => {
     OnFileDrop((_x, _y, paths) => {
+      clearDropHighlight()
       if (paths?.length) run(() => UploadPaths(prefix, paths))
     }, true)
     return () => OnFileDropOff()
