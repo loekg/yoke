@@ -18,8 +18,10 @@
   import type {profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
   import FileIcon from './FileIcon.svelte'
+  import ImagePreview from './ImagePreview.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
   import {fmtSize, fmtDate} from './format'
+  import {isPreviewable} from './filetype'
 
   let {
     profile,
@@ -88,8 +90,86 @@
       .map((name, i, parts) => ({name, prefix: parts.slice(0, i + 1).join('/') + '/'}))
   )
 
-  async function open(newPrefix: string) {
+  // --- preview ---
+
+  // index into previewImages; null while the lightbox is closed
+  let previewIndex: number | null = $state(null)
+  const previewImages = $derived(entries.filter((e) => !e.isFolder && isPreviewable(e.name)))
+
+  function openPreview(entry: s3.Entry) {
+    const i = previewImages.findIndex((e) => e.key === entry.key)
+    if (i >= 0) previewIndex = i
+  }
+
+  // a refresh (or a delete from the transfers panel) can shrink the
+  // list out from under an open lightbox
+  $effect(() => {
+    if (previewIndex !== null && previewIndex >= previewImages.length) previewIndex = null
+  })
+
+  // --- navigation history ---
+
+  // visited prefixes, driving the back/forward arrows and the
+  // side buttons on a mouse
+  let history: string[] = $state([''])
+  let historyIndex = $state(0)
+  const canBack = $derived(historyIndex > 0)
+  const canForward = $derived(historyIndex < history.length - 1)
+
+  function back() {
+    if (!canBack) return
+    historyIndex -= 1
+    open(history[historyIndex], false)
+  }
+
+  function forward() {
+    if (!canForward) return
+    historyIndex += 1
+    open(history[historyIndex], false)
+  }
+
+  // Mouse buttons 3 and 4 are back and forward on most mice. The
+  // webview would otherwise try to navigate the page itself, so the
+  // presses are swallowed whether or not we act on them.
+  function onMouseNav(e: MouseEvent) {
+    if (e.button !== 3 && e.button !== 4) return
+    e.preventDefault()
+    if (e.type !== 'mouseup') return
+    if (previewIndex !== null) {
+      // back leaves the lightbox before it leaves the folder
+      if (e.button === 3) previewIndex = null
+      return
+    }
+    if (modal) return
+    if (e.button === 3) back()
+    else forward()
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      modal = null
+      return
+    }
+    // arrows belong to the lightbox while it is open
+    if (previewIndex !== null || modal || !e.altKey) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      back()
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      forward()
+    }
+  }
+
+  // record is false when back/forward already moved the cursor, and
+  // a re-open of the current folder (Refresh, Retry) never records
+  async function open(newPrefix: string, record = true) {
+    if (record && newPrefix !== history[historyIndex]) {
+      history = [...history.slice(0, historyIndex + 1), newPrefix]
+      historyIndex = history.length - 1
+    }
     prefix = newPrefix
+    previewIndex = null
     selected.clear()
     anchorIndex = null
     entries = []
@@ -276,7 +356,7 @@
   })
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (modal = null)} />
+<svelte:window onkeydown={onKeydown} onmousedown={onMouseNav} onmouseup={onMouseNav} onauxclick={onMouseNav} />
 
 <div class="h-full flex flex-col bg-base-100">
   <header class="navbar bg-base-200 border-b border-base-300 min-h-12 px-4">
@@ -289,6 +369,22 @@
   </header>
 
   <nav class="px-4 py-2 border-b border-base-300 flex items-center gap-2">
+    <div class="join shrink-0">
+      <button
+        class="btn btn-ghost btn-xs join-item px-2 text-base leading-none"
+        title="Back (mouse back button, Alt+Left)"
+        aria-label="Back"
+        disabled={!canBack}
+        onclick={back}>‹</button
+      >
+      <button
+        class="btn btn-ghost btn-xs join-item px-2 text-base leading-none"
+        title="Forward (mouse forward button, Alt+Right)"
+        aria-label="Forward"
+        disabled={!canForward}
+        onclick={forward}>›</button
+      >
+    </div>
     <div class="breadcrumbs text-sm flex-1 py-0 min-w-0">
       <ul>
         <li><button class="link link-hover font-medium" onclick={() => open('')}>{profile.bucket}</button></li>
@@ -351,13 +447,24 @@
                   onclick={(e) => clickSelect(i, e)}
                 />
               </td>
-              <td>
+              <!-- dblclick as well as click: both open images, matching
+                   the muscle memory people bring from a file manager -->
+              <td ondblclick={() => !entry.isFolder && openPreview(entry)}>
                 {#if entry.isFolder}
                   <button class="flex items-center gap-2 cursor-pointer w-full text-left" onclick={() => open(entry.key)}>
                     <svg class="w-4 h-4 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>
                     </svg>
                     <span class="font-medium">{entry.name}</span>
+                  </button>
+                {:else if isPreviewable(entry.name)}
+                  <button
+                    class="flex items-center gap-2 cursor-pointer w-full text-left"
+                    title="Preview"
+                    onclick={() => openPreview(entry)}
+                  >
+                    <FileIcon name={entry.name} />
+                    <span>{entry.name}</span>
                   </button>
                 {:else}
                   <div class="flex items-center gap-2">
@@ -417,6 +524,16 @@
   <footer class="px-4 py-1.5 border-t border-base-300 text-xs text-base-content/50">
     {entries.length}{hasMore ? '+' : ''} items
   </footer>
+
+  {#if previewIndex !== null}
+    <ImagePreview
+      images={previewImages}
+      index={previewIndex}
+      onnavigate={(i) => (previewIndex = i)}
+      ondownload={(entry) => run(() => DownloadObjects([entry.key]))}
+      onclose={() => (previewIndex = null)}
+    />
+  {/if}
 
   {#if toast}
     <div class="toast toast-bottom toast-center z-20">

@@ -54,6 +54,10 @@ export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
 
+export function PreviewURL(arg1) {
+  return window['go']['main']['App']['PreviewURL'](arg1);
+}
+
 export function RenameObject(arg1, arg2) {
   return window['go']['main']['App']['RenameObject'](arg1, arg2);
 }

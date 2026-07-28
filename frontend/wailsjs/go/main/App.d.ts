@@ -30,6 +30,8 @@ export function List(arg1:string,arg2:string):Promise<s3.ListPage>;
 
 export function ListProfiles():Promise<Array<profiles.Profile>>;
 
+export function PreviewURL(arg1:string):Promise<string>;
+
 export function RenameObject(arg1:string,arg2:string):Promise<void>;
 
 export function SaveProfile(arg1:profiles.Profile,arg2:string):Promise<profiles.Profile>;

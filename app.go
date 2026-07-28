@@ -363,6 +363,16 @@ func (a *App) ShareLink(key string, days int) (string, error) {
 	return client.PresignGet(a.ctx, key, time.Duration(days)*24*time.Hour)
 }
 
+// PreviewURL returns a short-lived presigned URL the webview loads
+// directly, so previews stream from storage instead of through Go.
+func (a *App) PreviewURL(key string) (string, error) {
+	client, err := a.requireClient()
+	if err != nil {
+		return "", err
+	}
+	return client.PresignGet(a.ctx, key, time.Hour)
+}
+
 // uniquePath appends " (n)" before the extension until the path does
 // not exist, so downloads never overwrite local files.
 func uniquePath(p string) string {
