@@ -1,3 +1,64 @@
+export namespace main {
+	
+	export class UploadConflict {
+	    key: string;
+	    name: string;
+	    size: number;
+	    remoteSize: number;
+	    remoteModified: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UploadConflict(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.key = source["key"];
+	        this.name = source["name"];
+	        this.size = source["size"];
+	        this.remoteSize = source["remoteSize"];
+	        this.remoteModified = source["remoteModified"];
+	    }
+	}
+	export class UploadPlan {
+	    id: string;
+	    total: number;
+	    conflicts: UploadConflict[];
+	    warning: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UploadPlan(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.total = source["total"];
+	        this.conflicts = this.convertValues(source["conflicts"], UploadConflict);
+	        this.warning = source["warning"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace profiles {
 	
 	export class Profile {

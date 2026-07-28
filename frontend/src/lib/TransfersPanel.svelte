@@ -1,6 +1,6 @@
 <script lang="ts">
   import {EventsOn} from '../../wailsjs/runtime/runtime'
-  import {GetTransfers, CancelTransfer, ClearFinishedTransfers} from '../../wailsjs/go/main/App'
+  import {GetTransfers, CancelTransfer, RetryTransfer, ClearFinishedTransfers} from '../../wailsjs/go/main/App'
   import type {transfers} from '../../wailsjs/go/models'
   import {fmtSize} from './format'
 
@@ -135,6 +135,9 @@
             </div>
             {#if t.status === 'queued' || t.status === 'active'}
               <button class="btn btn-ghost btn-xs" title="Cancel" onclick={() => CancelTransfer(t.id)}>✕</button>
+            {:else if t.status === 'failed' || t.status === 'cancelled'}
+              <!-- nothing is resumed: the transfer starts over -->
+              <button class="btn btn-ghost btn-xs" title="Try again" onclick={() => RetryTransfer(t.id)}>↻</button>
             {/if}
           </div>
         {/each}

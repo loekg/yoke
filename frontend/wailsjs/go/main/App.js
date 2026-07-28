@@ -6,6 +6,10 @@ export function CancelTransfer(arg1) {
   return window['go']['main']['App']['CancelTransfer'](arg1);
 }
 
+export function CancelUpload(arg1) {
+  return window['go']['main']['App']['CancelUpload'](arg1);
+}
+
 export function ClearFinishedTransfers() {
   return window['go']['main']['App']['ClearFinishedTransfers']();
 }
@@ -54,12 +58,20 @@ export function ListProfiles() {
   return window['go']['main']['App']['ListProfiles']();
 }
 
+export function PlanUpload(arg1, arg2) {
+  return window['go']['main']['App']['PlanUpload'](arg1, arg2);
+}
+
 export function PreviewURL(arg1) {
   return window['go']['main']['App']['PreviewURL'](arg1);
 }
 
 export function RenameObject(arg1, arg2) {
   return window['go']['main']['App']['RenameObject'](arg1, arg2);
+}
+
+export function RetryTransfer(arg1) {
+  return window['go']['main']['App']['RetryTransfer'](arg1);
 }
 
 export function SaveProfile(arg1, arg2) {
@@ -70,14 +82,14 @@ export function ShareLink(arg1, arg2) {
   return window['go']['main']['App']['ShareLink'](arg1, arg2);
 }
 
+export function StartUpload(arg1, arg2) {
+  return window['go']['main']['App']['StartUpload'](arg1, arg2);
+}
+
 export function StatPrefix(arg1) {
   return window['go']['main']['App']['StatPrefix'](arg1);
 }
 
 export function UploadFiles(arg1) {
   return window['go']['main']['App']['UploadFiles'](arg1);
-}
-
-export function UploadPaths(arg1, arg2) {
-  return window['go']['main']['App']['UploadPaths'](arg1, arg2);
 }

@@ -3,8 +3,11 @@
 import {transfers} from '../models';
 import {s3} from '../models';
 import {profiles} from '../models';
+import {main} from '../models';
 
 export function CancelTransfer(arg1:string):Promise<void>;
+
+export function CancelUpload(arg1:string):Promise<void>;
 
 export function ClearFinishedTransfers():Promise<void>;
 
@@ -30,16 +33,20 @@ export function List(arg1:string,arg2:string):Promise<s3.ListPage>;
 
 export function ListProfiles():Promise<Array<profiles.Profile>>;
 
+export function PlanUpload(arg1:string,arg2:Array<string>):Promise<main.UploadPlan>;
+
 export function PreviewURL(arg1:string):Promise<string>;
 
 export function RenameObject(arg1:string,arg2:string):Promise<void>;
+
+export function RetryTransfer(arg1:string):Promise<void>;
 
 export function SaveProfile(arg1:profiles.Profile,arg2:string):Promise<profiles.Profile>;
 
 export function ShareLink(arg1:string,arg2:number):Promise<string>;
 
+export function StartUpload(arg1:string,arg2:Array<string>):Promise<void>;
+
 export function StatPrefix(arg1:string):Promise<s3.PrefixStats>;
 
-export function UploadFiles(arg1:string):Promise<void>;
-
-export function UploadPaths(arg1:string,arg2:Array<string>):Promise<void>;
+export function UploadFiles(arg1:string):Promise<main.UploadPlan>;

@@ -34,9 +34,12 @@ type View struct {
 // bytes transferred so far.
 type Job func(ctx context.Context, progress func(done int64)) error
 
+// the job is kept after the run so a failed or cancelled transfer can
+// be started over from the panel
 type transfer struct {
 	view   View
 	cancel context.CancelFunc
+	job    Job
 }
 
 // Manager runs transfers through a bounded worker pool and pushes
@@ -96,7 +99,6 @@ func (m *Manager) emitNow() {
 }
 
 func (m *Manager) Enqueue(kind, name, key string, size int64, job Job) string {
-	ctx, cancel := context.WithCancel(context.Background())
 	t := &transfer{
 		view: View{
 			ID:     uuid.NewString(),
@@ -106,12 +108,23 @@ func (m *Manager) Enqueue(kind, name, key string, size int64, job Job) string {
 			Size:   size,
 			Status: StatusQueued,
 		},
-		cancel: cancel,
+		job: job,
 	}
 	m.mu.Lock()
 	m.order = append(m.order, t)
 	m.mu.Unlock()
 	m.emitNow()
+	m.start(t)
+	return t.view.ID
+}
+
+// start runs a queued transfer, waiting for a slot in the pool first.
+func (m *Manager) start(t *transfer) {
+	ctx, cancel := context.WithCancel(context.Background())
+	m.mu.Lock()
+	t.cancel = cancel
+	job := t.job
+	m.mu.Unlock()
 
 	go func() {
 		defer cancel()
@@ -139,7 +152,30 @@ func (m *Manager) Enqueue(kind, name, key string, size int64, job Job) string {
 			m.setStatus(t, StatusFailed, err.Error())
 		}
 	}()
-	return t.view.ID
+}
+
+// Retry re-runs a transfer that failed or was cancelled. Nothing is
+// resumed: the job starts over from the first byte.
+func (m *Manager) Retry(id string) {
+	m.mu.Lock()
+	var found *transfer
+	for _, t := range m.order {
+		if t.view.ID == id {
+			found = t
+			break
+		}
+	}
+	if found == nil || found.job == nil ||
+		(found.view.Status != StatusFailed && found.view.Status != StatusCancelled) {
+		m.mu.Unlock()
+		return
+	}
+	found.view.Status = StatusQueued
+	found.view.Error = ""
+	found.view.Done = 0
+	m.mu.Unlock()
+	m.emitNow()
+	m.start(found)
 }
 
 func (m *Manager) setStatus(t *transfer, s Status, errMsg string) {

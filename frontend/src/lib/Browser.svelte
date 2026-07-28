@@ -3,7 +3,9 @@
     List,
     Disconnect,
     UploadFiles,
-    UploadPaths,
+    PlanUpload,
+    StartUpload,
+    CancelUpload,
     DownloadObjects,
     DownloadPrefix,
     DeleteObjects,
@@ -15,7 +17,7 @@
   } from '../../wailsjs/go/main/App'
   import {OnFileDrop, OnFileDropOff, ClipboardSetText} from '../../wailsjs/runtime/runtime'
   import {SvelteSet} from 'svelte/reactivity'
-  import type {profiles, s3} from '../../wailsjs/go/models'
+  import type {main, profiles, s3} from '../../wailsjs/go/models'
   import TransfersPanel from './TransfersPanel.svelte'
   import FileIcon from './FileIcon.svelte'
   import ImagePreview from './ImagePreview.svelte'
@@ -37,6 +39,50 @@
   let toast = $state('')
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 
+  // --- filter and sort ---
+
+  // both work on what is loaded: S3 hands out keys in lexicographic
+  // order only, so there is nothing to sort or search server-side
+  let filter = $state('')
+  let filterInput: HTMLInputElement | null = $state(null)
+
+  type SortKey = 'name' | 'size' | 'modified'
+  let sortKey: SortKey = $state('name')
+  let sortAsc = $state(true)
+
+  function sortBy(key: SortKey) {
+    if (sortKey === key) sortAsc = !sortAsc
+    else {
+      sortKey = key
+      // names read best A-Z, sizes and dates biggest/newest first
+      sortAsc = key === 'name'
+    }
+  }
+
+  const time = (e: s3.Entry) => {
+    const t = Date.parse(e.lastModified)
+    return Number.isNaN(t) ? 0 : t
+  }
+
+  const visible = $derived.by(() => {
+    const q = filter.trim().toLowerCase()
+    const rows = q ? entries.filter((e) => e.name.toLowerCase().includes(q)) : [...entries]
+    const dir = sortAsc ? 1 : -1
+    return rows.sort((a, b) => {
+      // folders keep to their own group at the top, as in a file manager
+      if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1
+      switch (sortKey) {
+        case 'size':
+          // raw byte counts, so 1 GB outranks 2 MB
+          return dir * (a.size - b.size)
+        case 'modified':
+          return dir * (time(a) - time(b))
+        default:
+          return dir * a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'})
+      }
+    })
+  })
+
   type Modal =
     | {type: 'newFolder'}
     | {type: 'rename'; entry: s3.Entry}
@@ -52,35 +98,39 @@
   const selected = new SvelteSet<string>()
   const selectedFiles = $derived(entries.filter((e) => !e.isFolder && selected.has(e.key)))
   const selectedFolders = $derived(entries.filter((e) => e.isFolder && selected.has(e.key)))
-  const allSelected = $derived(entries.length > 0 && entries.every((e) => selected.has(e.key)))
+  // the header checkbox covers what is on screen, not what a filter
+  // is hiding
+  const allSelected = $derived(visible.length > 0 && visible.every((e) => selected.has(e.key)))
 
   function toggleAll() {
     if (allSelected) {
-      selected.clear()
+      for (const e of visible) selected.delete(e.key)
     } else {
-      for (const e of entries) selected.add(e.key)
+      for (const e of visible) selected.add(e.key)
     }
   }
 
-  // shift-click anchor: index of the last individually clicked row
-  let anchorIndex: number | null = null
+  // shift-click anchor: the last individually clicked row, held by key
+  // so re-sorting or filtering cannot slide it onto another row
+  let anchorKey: string | null = null
 
   function clickSelect(index: number, e: MouseEvent) {
-    if (e.shiftKey && anchorIndex !== null && anchorIndex < entries.length) {
-      const lo = Math.min(anchorIndex, index)
-      const hi = Math.max(anchorIndex, index)
+    const anchor = anchorKey === null ? -1 : visible.findIndex((row) => row.key === anchorKey)
+    if (e.shiftKey && anchor >= 0) {
+      const lo = Math.min(anchor, index)
+      const hi = Math.max(anchor, index)
       // extend the anchor's state across the range
-      const selecting = selected.has(entries[anchorIndex].key)
+      const selecting = selected.has(visible[anchor].key)
       for (let i = lo; i <= hi; i++) {
-        if (selecting) selected.add(entries[i].key)
-        else selected.delete(entries[i].key)
+        if (selecting) selected.add(visible[i].key)
+        else selected.delete(visible[i].key)
       }
       return
     }
-    const key = entries[index].key
+    const key = visible[index].key
     if (selected.has(key)) selected.delete(key)
     else selected.add(key)
-    anchorIndex = index
+    anchorKey = key
   }
 
   const crumbs = $derived(
@@ -94,7 +144,9 @@
 
   // index into previewImages; null while the lightbox is closed
   let previewIndex: number | null = $state(null)
-  const previewImages = $derived(entries.filter((e) => !e.isFolder && isPreviewable(e.name)))
+  // follows the filtered, sorted order, so the lightbox steps through
+  // the images in the order they are on screen
+  const previewImages = $derived(visible.filter((e) => !e.isFolder && isPreviewable(e.name)))
 
   function openPreview(entry: s3.Entry) {
     const i = previewImages.findIndex((e) => e.key === entry.key)
@@ -140,18 +192,27 @@
       if (e.button === 3) previewIndex = null
       return
     }
-    if (modal) return
+    if (modal || conflict) return
     if (e.button === 3) back()
     else forward()
   }
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      modal = null
+      if (modal) modal = null
+      else if (conflict) cancelUpload()
+      else if (filter) filter = ''
+      return
+    }
+    // ctrl/cmd+F goes to the filter box, as in a browser
+    if (e.key === 'f' && (e.metaKey || e.ctrlKey) && !modal && !conflict) {
+      e.preventDefault()
+      filterInput?.focus()
+      filterInput?.select()
       return
     }
     // arrows belong to the lightbox while it is open
-    if (previewIndex !== null || modal || !e.altKey) return
+    if (previewIndex !== null || modal || conflict || !e.altKey) return
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       back()
@@ -171,7 +232,8 @@
     prefix = newPrefix
     previewIndex = null
     selected.clear()
-    anchorIndex = null
+    anchorKey = null
+    filter = ''
     entries = []
     nextToken = ''
     hasMore = false
@@ -234,10 +296,62 @@
   $effect(() => {
     OnFileDrop((_x, _y, paths) => {
       clearDropHighlight()
-      if (paths?.length) run(() => UploadPaths(prefix, paths))
+      if (paths?.length) upload(PlanUpload(prefix, paths))
     }, true)
     return () => OnFileDropOff()
   })
+
+  // --- uploads ---
+
+  // an upload only starts once nothing it would overwrite is left
+  // unanswered; a second drop while the prompt is up waits its turn
+  let plans: main.UploadPlan[] = $state([])
+  let conflictIndex = $state(0)
+  let applyToAll = $state(false)
+  let skipKeys: string[] = []
+
+  const plan = $derived(plans[0] ?? null)
+  const conflict = $derived(plan?.conflicts?.[conflictIndex] ?? null)
+  const conflictsLeft = $derived(plan ? plan.conflicts.length - conflictIndex : 0)
+
+  async function upload(planned: Promise<main.UploadPlan>) {
+    error = ''
+    try {
+      const p = await planned
+      if (p.warning) showToast(p.warning)
+      if (p.conflicts?.length) plans = [...plans, p]
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
+  function resolveConflict(replace: boolean) {
+    if (!plan) return
+    const answered = applyToAll ? plan.conflicts.slice(conflictIndex) : [plan.conflicts[conflictIndex]]
+    if (!replace) skipKeys.push(...answered.map((c) => c.key))
+    const next = conflictIndex + answered.length
+    if (next < plan.conflicts.length) {
+      conflictIndex = next
+      return
+    }
+    const {id} = plan
+    const skip = skipKeys
+    nextPlan()
+    run(() => StartUpload(id, skip))
+  }
+
+  function cancelUpload() {
+    if (!plan) return
+    CancelUpload(plan.id)
+    nextPlan()
+  }
+
+  function nextPlan() {
+    plans = plans.slice(1)
+    conflictIndex = 0
+    applyToAll = false
+    skipKeys = []
+  }
 
   async function run(action: () => Promise<unknown>) {
     error = ''
@@ -403,6 +517,22 @@
         {/each}
       </ul>
     </div>
+    <label class="input input-xs input-bordered flex items-center gap-1 w-44 shrink-0">
+      <input
+        bind:this={filterInput}
+        bind:value={filter}
+        type="text"
+        class="grow min-w-0"
+        placeholder="Filter"
+        spellcheck="false"
+        aria-label="Filter this folder"
+      />
+      {#if filter}
+        <button class="text-base-content/50 hover:text-base-content" title="Clear filter" onclick={() => (filter = '')}>
+          ✕
+        </button>
+      {/if}
+    </label>
     {#if selected.size > 0}
       <span class="text-xs text-base-content/60">{selected.size} selected</span>
       {#if selectedFolders.length === 0}
@@ -413,7 +543,7 @@
       <button class="btn btn-error btn-xs" onclick={openDeleteSelected}>Delete</button>
       <div class="divider divider-horizontal mx-0"></div>
     {/if}
-    <button class="btn btn-primary btn-xs" onclick={() => run(() => UploadFiles(prefix))}>Upload</button>
+    <button class="btn btn-primary btn-xs" onclick={() => upload(UploadFiles(prefix))}>Upload</button>
     <button class="btn btn-ghost btn-xs" onclick={openNewFolder}>New folder</button>
     <button class="btn btn-ghost btn-xs" title="Refresh" onclick={() => open(prefix)}>Refresh</button>
   </nav>
@@ -433,6 +563,11 @@
         <span>This folder is empty</span>
         <span class="text-xs">drop files here to upload</span>
       </div>
+    {:else if visible.length === 0 && !loading}
+      <div class="py-16 flex flex-col items-center justify-center gap-2 text-base-content/40">
+        <span>Nothing loaded here matches "{filter}"</span>
+        <button class="btn btn-ghost btn-xs" onclick={() => (filter = '')}>Clear filter</button>
+      </div>
     {:else}
       <table class="table table-sm table-pin-rows">
         <thead>
@@ -440,14 +575,26 @@
             <th class="w-8">
               <input type="checkbox" class="checkbox checkbox-xs align-middle" checked={allSelected} onchange={toggleAll} />
             </th>
-            <th>Name</th>
-            <th class="w-28 text-right">Size</th>
-            <th class="w-44">Modified</th>
+            <th>
+              <button class="inline-flex items-center gap-1 cursor-pointer" onclick={() => sortBy('name')}>
+                Name<span class="text-[9px] {sortKey === 'name' ? '' : 'invisible'}">{sortAsc ? '▲' : '▼'}</span>
+              </button>
+            </th>
+            <th class="w-28 text-right">
+              <button class="inline-flex items-center gap-1 cursor-pointer" onclick={() => sortBy('size')}>
+                Size<span class="text-[9px] {sortKey === 'size' ? '' : 'invisible'}">{sortAsc ? '▲' : '▼'}</span>
+              </button>
+            </th>
+            <th class="w-44">
+              <button class="inline-flex items-center gap-1 cursor-pointer" onclick={() => sortBy('modified')}>
+                Modified<span class="text-[9px] {sortKey === 'modified' ? '' : 'invisible'}">{sortAsc ? '▲' : '▼'}</span>
+              </button>
+            </th>
             <th class="w-32"></th>
           </tr>
         </thead>
         <tbody>
-          {#each entries as entry, i (entry.key)}
+          {#each visible as entry, i (entry.key)}
             <tr class="hover:bg-base-200 group">
               <td class="select-none">
                 <input
@@ -495,7 +642,7 @@
                 >
                   Download
                 </button>
-                <div class="dropdown dropdown-end {i >= entries.length - 2 && entries.length > 4 ? 'dropdown-top' : ''}">
+                <div class="dropdown dropdown-end {i >= visible.length - 2 && visible.length > 4 ? 'dropdown-top' : ''}">
                   <!-- div+tabindex, not button: WKWebView doesn't focus buttons on click -->
                   <div tabindex="0" role="button" class="btn btn-ghost btn-xs text-base-content/50">⋯</div>
                   <ul tabindex="0" class="dropdown-content menu menu-sm bg-base-100 rounded-box shadow-md border border-base-300 w-40 z-10">
@@ -511,15 +658,19 @@
           {/each}
         </tbody>
       </table>
+    {/if}
 
-      {#if hasMore}
-        <div class="p-3 text-center">
-          <button class="btn btn-sm btn-ghost" disabled={loading} onclick={loadMore}>
-            {#if loading}<span class="loading loading-spinner loading-xs"></span>{/if}
-            Load more
-          </button>
-        </div>
-      {/if}
+    {#if hasMore}
+      <div class="p-3 text-center">
+        <button class="btn btn-sm btn-ghost" disabled={loading} onclick={loadMore}>
+          {#if loading}<span class="loading loading-spinner loading-xs"></span>{/if}
+          Load more
+        </button>
+        {#if filter}
+          <!-- the filter can only see what has been listed so far -->
+          <span class="text-xs text-base-content/50 ml-2">filtering the loaded {entries.length} only</span>
+        {/if}
+      </div>
     {/if}
 
     {#if loading && entries.length === 0}
@@ -532,7 +683,11 @@
   <TransfersPanel onchanged={refresh} />
 
   <footer class="px-4 py-1.5 border-t border-base-300 text-xs text-base-content/50">
-    {entries.length}{hasMore ? '+' : ''} items
+    {#if filter}
+      {visible.length} of {entries.length}{hasMore ? '+' : ''} items
+    {:else}
+      {entries.length}{hasMore ? '+' : ''} items
+    {/if}
   </footer>
 
   {#if previewIndex !== null}
@@ -548,6 +703,44 @@
   {#if toast}
     <div class="toast toast-bottom toast-center z-20">
       <div class="alert alert-success text-sm py-2">{toast}</div>
+    </div>
+  {/if}
+
+  {#if conflict && plan}
+    <div class="modal modal-open">
+      <div class="modal-box max-w-md">
+        <h3 class="font-bold text-base mb-3">
+          Replace existing file?
+          {#if plan.conflicts.length > 1}
+            <span class="font-normal text-sm text-base-content/50">
+              ({conflictIndex + 1} of {plan.conflicts.length})
+            </span>
+          {/if}
+        </h3>
+        <p class="text-sm">
+          <span class="font-medium break-all">{conflict.name}</span> is already in this folder.
+        </p>
+        <div class="text-xs text-base-content/60 mt-3 space-y-1">
+          <div>
+            In the bucket: {fmtSize(conflict.remoteSize)}
+            {#if conflict.remoteModified}· {fmtDate(conflict.remoteModified)}{/if}
+          </div>
+          <div>Uploading: {fmtSize(conflict.size)}</div>
+        </div>
+
+        {#if conflictsLeft > 1}
+          <label class="label cursor-pointer justify-start gap-2 mt-3">
+            <input type="checkbox" class="checkbox checkbox-xs" bind:checked={applyToAll} />
+            <span class="label-text text-sm">Do the same for all {conflictsLeft} remaining files</span>
+          </label>
+        {/if}
+
+        <div class="modal-action">
+          <button class="btn btn-ghost btn-sm" onclick={cancelUpload}>Cancel upload</button>
+          <button class="btn btn-sm" onclick={() => resolveConflict(false)}>Skip</button>
+          <button class="btn btn-primary btn-sm" onclick={() => resolveConflict(true)}>Replace</button>
+        </div>
+      </div>
     </div>
   {/if}
 

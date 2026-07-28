@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"yoke/internal/profiles"
@@ -26,10 +27,13 @@ type App struct {
 	client    *s3.Client
 	transfers *transfers.Manager
 	initErr   error
+	// uploads waiting for the user to answer an overwrite prompt,
+	// keyed by plan id
+	pending map[string][]uploadItem
 }
 
 func NewApp() *App {
-	return &App{}
+	return &App{pending: map[string][]uploadItem{}}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -110,6 +114,7 @@ func (a *App) Connect(id string) error {
 
 func (a *App) Disconnect() {
 	a.transfers.Reset()
+	a.pending = map[string][]uploadItem{}
 	a.client = nil
 }
 
@@ -132,33 +137,83 @@ func (a *App) CancelTransfer(id string) {
 	a.transfers.Cancel(id)
 }
 
+// RetryTransfer runs a failed or cancelled transfer again, from the
+// beginning.
+func (a *App) RetryTransfer(id string) {
+	a.transfers.Retry(id)
+}
+
 func (a *App) ClearFinishedTransfers() {
 	a.transfers.ClearFinished()
 }
 
-// UploadFiles opens a file picker and queues the selection for
-// upload under prefix.
-func (a *App) UploadFiles(prefix string) error {
+// UploadFiles opens a file picker and plans an upload of the
+// selection under prefix.
+func (a *App) UploadFiles(prefix string) (UploadPlan, error) {
 	if _, err := a.requireClient(); err != nil {
-		return err
+		return UploadPlan{}, err
 	}
 	paths, err := wruntime.OpenMultipleFilesDialog(a.ctx, wruntime.OpenDialogOptions{
 		Title: "Select files to upload",
 	})
 	if err != nil {
-		return err
+		return UploadPlan{}, err
 	}
-	return a.UploadPaths(prefix, paths)
+	return a.PlanUpload(prefix, paths)
 }
 
-// UploadPaths queues local files or directories (recursed) for
-// upload under prefix. Used by drag & drop and UploadFiles.
-func (a *App) UploadPaths(prefix string, paths []string) error {
+// uploadItem is one file an upload would write.
+type uploadItem struct {
+	key   string
+	local string
+	size  int64
+}
+
+// UploadConflict is a planned upload that would replace an object
+// that is already in the bucket.
+type UploadConflict struct {
+	Key            string `json:"key"`
+	Name           string `json:"name"`
+	Size           int64  `json:"size"`
+	RemoteSize     int64  `json:"remoteSize"`
+	RemoteModified string `json:"remoteModified"`
+}
+
+// UploadPlan is the outcome of preparing an upload. With no conflicts
+// the transfers are already queued and ID is empty; otherwise nothing
+// is queued until StartUpload (or CancelUpload) answers for ID.
+type UploadPlan struct {
+	ID        string           `json:"id"`
+	Total     int              `json:"total"`
+	Conflicts []UploadConflict `json:"conflicts"`
+	Warning   string           `json:"warning"`
+}
+
+// scanGroup is one destination to check for existing objects: the
+// folder itself for loose files, the whole subtree for a directory.
+type scanGroup struct {
+	root      string
+	recursive bool
+	items     []uploadItem
+}
+
+// beyond this many files in a group, one listing of the destination
+// beats a HEAD request per file
+const uploadStatBudget = 20
+
+// PlanUpload works out which objects uploading paths under prefix
+// would write, and which of those already exist. Directories are
+// recursed. Used by drag & drop and UploadFiles.
+func (a *App) PlanUpload(prefix string, paths []string) (UploadPlan, error) {
 	client, err := a.requireClient()
 	if err != nil {
-		return err
+		return UploadPlan{}, err
 	}
+
+	loose := &scanGroup{root: prefix}
+	var groups []*scanGroup
 	var errs []string
+
 	for _, p := range paths {
 		info, err := os.Stat(p)
 		if err != nil {
@@ -166,10 +221,11 @@ func (a *App) UploadPaths(prefix string, paths []string) error {
 			continue
 		}
 		if !info.IsDir() {
-			a.enqueueUpload(client, prefix+filepath.Base(p), p, info.Size())
+			loose.items = append(loose.items, uploadItem{key: prefix + filepath.Base(p), local: p, size: info.Size()})
 			continue
 		}
 		base := filepath.Base(p)
+		group := &scanGroup{root: prefix + base + "/", recursive: true}
 		err = filepath.WalkDir(p, func(sub string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err
@@ -182,17 +238,106 @@ func (a *App) UploadPaths(prefix string, paths []string) error {
 			if err != nil {
 				return err
 			}
-			a.enqueueUpload(client, prefix+base+"/"+filepath.ToSlash(rel), sub, fi.Size())
+			group.items = append(group.items, uploadItem{
+				key:   prefix + base + "/" + filepath.ToSlash(rel),
+				local: sub,
+				size:  fi.Size(),
+			})
 			return nil
 		})
 		if err != nil {
 			errs = append(errs, err.Error())
+			continue
+		}
+		groups = append(groups, group)
+	}
+	if len(loose.items) > 0 {
+		groups = append(groups, loose)
+	}
+
+	plan := UploadPlan{}
+	if len(errs) > 0 {
+		plan.Warning = "some paths were skipped: " + strings.Join(errs, "; ")
+	}
+
+	var items []uploadItem
+	for _, group := range groups {
+		var existing map[string]s3.ObjectMeta
+		if len(group.items) > uploadStatBudget {
+			existing, err = client.ObjectsUnder(group.root, group.recursive)
+			if err != nil {
+				return UploadPlan{}, err
+			}
+		}
+		for _, item := range group.items {
+			items = append(items, item)
+
+			var meta s3.ObjectMeta
+			var found bool
+			if existing != nil {
+				meta, found = existing[item.key]
+			} else if meta, found, err = client.StatMeta(a.ctx, item.key); err != nil {
+				return UploadPlan{}, err
+			}
+			if !found {
+				continue
+			}
+			plan.Conflicts = append(plan.Conflicts, UploadConflict{
+				Key:            item.key,
+				Name:           strings.TrimPrefix(item.key, prefix),
+				Size:           item.size,
+				RemoteSize:     meta.Size,
+				RemoteModified: meta.LastModified,
+			})
 		}
 	}
-	if len(errs) > 0 {
-		return errors.New(strings.Join(errs, "; "))
+
+	plan.Total = len(items)
+	if len(plan.Conflicts) == 0 {
+		a.enqueueUploads(client, items)
+		return plan, nil
 	}
+	plan.ID = uuid.NewString()
+	a.pending[plan.ID] = items
+	return plan, nil
+}
+
+// StartUpload queues a planned upload, leaving out the keys the user
+// chose not to replace.
+func (a *App) StartUpload(id string, skip []string) error {
+	client, err := a.requireClient()
+	if err != nil {
+		return err
+	}
+	items, ok := a.pending[id]
+	if !ok {
+		return errors.New("this upload is no longer pending")
+	}
+	delete(a.pending, id)
+
+	skipped := make(map[string]bool, len(skip))
+	for _, key := range skip {
+		skipped[key] = true
+	}
+	kept := items[:0]
+	for _, item := range items {
+		if !skipped[item.key] {
+			kept = append(kept, item)
+		}
+	}
+	a.enqueueUploads(client, kept)
 	return nil
+}
+
+// CancelUpload drops a planned upload the user backed out of.
+func (a *App) CancelUpload(id string) {
+	delete(a.pending, id)
+}
+
+func (a *App) enqueueUploads(client *s3.Client, items []uploadItem) {
+	for _, item := range items {
+		a.enqueueUpload(client, item.key, item.local, item.size)
+	}
 }
 
 func (a *App) enqueueUpload(client *s3.Client, key, localPath string, size int64) {

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 )
@@ -104,6 +106,52 @@ func (c *Client) Stat(ctx context.Context, key string) (int64, error) {
 		return 0, fmt.Errorf("stat %s: %w", key, err)
 	}
 	return info.Size, nil
+}
+
+// ObjectMeta is what the overwrite check shows about the object an
+// upload would replace.
+type ObjectMeta struct {
+	Size         int64  `json:"size"`
+	LastModified string `json:"lastModified"`
+}
+
+// StatMeta looks an object up. A missing object is not an error:
+// found is false and err is nil.
+func (c *Client) StatMeta(ctx context.Context, key string) (ObjectMeta, bool, error) {
+	info, err := c.core.StatObject(ctx, c.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		resp := minio.ToErrorResponse(err)
+		if resp.StatusCode == http.StatusNotFound || resp.Code == "NoSuchKey" || resp.Code == "NotFound" {
+			return ObjectMeta{}, false, nil
+		}
+		return ObjectMeta{}, false, fmt.Errorf("stat %s: %w", key, err)
+	}
+	return ObjectMeta{Size: info.Size, LastModified: info.LastModified.Format(time.RFC3339)}, true, nil
+}
+
+// ObjectsUnder maps every object under prefix to its metadata.
+// Without recursive it stops at the folder delimiter, which is all a
+// plain file upload into that folder can collide with.
+func (c *Client) ObjectsUnder(prefix string, recursive bool) (map[string]ObjectMeta, error) {
+	delimiter := "/"
+	if recursive {
+		delimiter = ""
+	}
+	out := make(map[string]ObjectMeta)
+	token := ""
+	for {
+		res, err := c.core.ListObjectsV2(c.bucket, prefix, "", token, delimiter, 1000)
+		if err != nil {
+			return nil, err
+		}
+		for _, obj := range res.Contents {
+			out[obj.Key] = ObjectMeta{Size: obj.Size, LastModified: obj.LastModified.Format(time.RFC3339)}
+		}
+		if !res.IsTruncated {
+			return out, nil
+		}
+		token = res.NextContinuationToken
+	}
 }
 
 // ListRecursive walks every object under prefix (no delimiter),
